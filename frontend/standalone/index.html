@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Avatar Assistant - Powered by n8n</title>
+    <link rel="stylesheet" href="styles.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+    <div class="app-container">
+        <!-- Header -->
+        <header class="header">
+            <div class="header-content">
+                <div class="logo">
+                    <svg width="40" height="40" viewBox="0 0 40 40" fill="none">
+                        <circle cx="20" cy="20" r="18" fill="#6366f1"/>
+                        <path d="M20 10 L28 20 L20 30 L12 20 Z" fill="white"/>
+                    </svg>
+                    <h1>AI Avatar Assistant</h1>
+                </div>
+                <div class="header-actions">
+                    <button id="settingsBtn" class="icon-btn" title="Settings">
+                        <svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor">
+                            <path d="M10 6a2 2 0 110-4 2 2 0 010 4zM10 12a2 2 0 110-4 2 2 0 010 4zM10 18a2 2 0 110-4 2 2 0 010 4z"/>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Content -->
+        <main class="main-content">
+            <!-- Avatar Container -->
+            <div class="avatar-section">
+                <div id="avatarContainer" class="avatar-container">
+                    <div id="avatarPlaceholder" class="avatar-placeholder">
+                        <div class="avatar-icon">
+                            <svg width="120" height="120" viewBox="0 0 120 120" fill="none">
+                                <circle cx="60" cy="60" r="50" fill="#e0e7ff"/>
+                                <circle cx="60" cy="45" r="15" fill="#6366f1"/>
+                                <path d="M35 85 Q60 70 85 85" stroke="#6366f1" stroke-width="8" stroke-linecap="round" fill="none"/>
+                            </svg>
+                        </div>
+                        <p class="avatar-status" id="avatarStatus">Initializing avatar...</p>
+                    </div>
+                    <video id="avatarVideo" class="avatar-video" style="display: none;" autoplay></video>
+                    <canvas id="avatarCanvas" class="avatar-canvas" style="display: none;"></canvas>
+                </div>
+
+                <!-- Voice Controls -->
+                <div class="voice-controls">
+                    <button id="micBtn" class="voice-btn" title="Voice Input">
+                        <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3z"/>
+                            <path d="M17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/>
+                        </svg>
+                    </button>
+                    <button id="speakerBtn" class="voice-btn active" title="Toggle Speaker">
+                        <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Chat Container -->
+            <div class="chat-section">
+                <div id="chatMessages" class="chat-messages">
+                    <div class="message system">
+                        <div class="message-content">
+                            <p>Welcome! I'm your AI Avatar Assistant. I can help you with:</p>
+                            <ul>
+                                <li>Deep research on any topic</li>
+                                <li>Accessing your Outlook emails and calendar</li>
+                                <li>Searching SharePoint documents</li>
+                                <li>Managing OneDrive files</li>
+                                <li>Answering questions using our knowledge base</li>
+                            </ul>
+                            <p>How can I assist you today?</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Input Area -->
+                <div class="chat-input-container">
+                    <div class="chat-input-wrapper">
+                        <textarea
+                            id="chatInput"
+                            class="chat-input"
+                            placeholder="Type your message or use voice input..."
+                            rows="1"
+                        ></textarea>
+                        <button id="sendBtn" class="send-btn">
+                            <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+                                <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/>
+                            </svg>
+                        </button>
+                    </div>
+                    <div class="input-hints">
+                        <span class="hint">Press Enter to send • Shift+Enter for new line</span>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- Settings Modal -->
+    <div id="settingsModal" class="modal" style="display: none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2>Settings</h2>
+                <button id="closeSettings" class="close-btn">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="setting-group">
+                    <label>Avatar Character</label>
+                    <select id="avatarCharacter">
+                        <option value="lisa">Lisa (Professional Female)</option>
+                        <option value="anna">Anna (Casual Female)</option>
+                        <option value="mark">Mark (Professional Male)</option>
+                        <option value="sam">Sam (Casual Male)</option>
+                    </select>
+                </div>
+                <div class="setting-group">
+                    <label>Voice</label>
+                    <select id="avatarVoice">
+                        <option value="en-US-JennyNeural">Jenny (Female)</option>
+                        <option value="en-US-AriaNeural">Aria (Female)</option>
+                        <option value="en-US-GuyNeural">Guy (Male)</option>
+                        <option value="en-US-DavisNeural">Davis (Male)</option>
+                    </select>
+                </div>
+                <div class="setting-group">
+                    <label>
+                        <input type="checkbox" id="autoSpeak" checked>
+                        Auto-speak responses
+                    </label>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/microsoft-cognitiveservices-speech-sdk@latest/distrib/browser/microsoft.cognitiveservices.speech.sdk.bundle-min.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>

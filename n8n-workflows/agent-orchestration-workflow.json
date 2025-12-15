@@ -1,0 +1,113 @@
+{
+  "name": "AI Agent Orchestration Workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "agent-request",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse incoming request\nconst userMessage = $input.item.json.body.message;\nconst context = $input.item.json.body.context || {};\n\nreturn {\n  json: {\n    message: userMessage,\n    context: context,\n    timestamp: new Date().toISOString()\n  }\n};"
+      },
+      "name": "Parse Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [450, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.message }}",
+              "operation": "contains",
+              "value2": "email"
+            }
+          ]
+        }
+      },
+      "name": "Route by Intent",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [650, 300]
+    },
+    {
+      "parameters": {
+        "url": "=http://agent-app:3000/api/mcp/outlook/emails",
+        "options": {}
+      },
+      "name": "Get Emails",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 3,
+      "position": [850, 200]
+    },
+    {
+      "parameters": {
+        "url": "=http://agent-app:3000/api/chat",
+        "method": "POST",
+        "jsonParameters": true,
+        "options": {},
+        "bodyParametersJson": "={{ { \"message\": $json.message, \"context\": $json.context } }}"
+      },
+      "name": "AI Agent Processing",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 3,
+      "position": [850, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Format response for avatar\nconst response = $input.item.json;\n\nreturn {\n  json: {\n    success: true,\n    answer: response.answer,\n    speakText: response.answer,\n    emotion: determineEmotion(response.answer),\n    sources: response.sources || [],\n    timestamp: new Date().toISOString()\n  }\n};\n\nfunction determineEmotion(text) {\n  if (text.includes('error') || text.includes('sorry')) return 'apologetic';\n  if (text.includes('great') || text.includes('success')) return 'cheerful';\n  return 'friendly';\n}"
+      },
+      "name": "Format Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [1050, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}"
+      },
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1250, 300]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [[{ "node": "Parse Request", "type": "main", "index": 0 }]]
+    },
+    "Parse Request": {
+      "main": [[{ "node": "Route by Intent", "type": "main", "index": 0 }]]
+    },
+    "Route by Intent": {
+      "main": [
+        [{ "node": "Get Emails", "type": "main", "index": 0 }],
+        [{ "node": "AI Agent Processing", "type": "main", "index": 0 }]
+      ]
+    },
+    "Get Emails": {
+      "main": [[{ "node": "Format Response", "type": "main", "index": 0 }]]
+    },
+    "AI Agent Processing": {
+      "main": [[{ "node": "Format Response", "type": "main", "index": 0 }]]
+    },
+    "Format Response": {
+      "main": [[{ "node": "Respond to Webhook", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {},
+  "staticData": null,
+  "tags": [],
+  "pinData": {},
+  "versionId": "1"
+}

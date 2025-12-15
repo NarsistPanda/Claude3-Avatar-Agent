@@ -1,0 +1,129 @@
+version: '3.8'
+
+services:
+  # ChromaDB Vector Database
+  chromadb:
+    image: chromadb/chroma:latest
+    container_name: n8n-agent-chromadb
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./chroma_data:/chroma/chroma
+    environment:
+      - IS_PERSISTENT=TRUE
+      - ANONYMIZED_TELEMETRY=FALSE
+    networks:
+      - agent-network
+    restart: unless-stopped
+
+  # n8n Workflow Automation
+  n8n:
+    image: n8nio/n8n:latest
+    container_name: n8n-agent-orchestrator
+    ports:
+      - "5678:5678"
+    environment:
+      - N8N_BASIC_AUTH_ACTIVE=true
+      - N8N_BASIC_AUTH_USER=admin
+      - N8N_BASIC_AUTH_PASSWORD=admin
+      - N8N_HOST=localhost
+      - N8N_PORT=5678
+      - N8N_PROTOCOL=http
+      - NODE_ENV=production
+      - WEBHOOK_URL=http://localhost:5678/
+    volumes:
+      - ./n8n_data:/home/node/.n8n
+      - ./n8n-workflows:/workflows
+    networks:
+      - agent-network
+    restart: unless-stopped
+    depends_on:
+      - chromadb
+
+  # Outlook MCP Server
+  outlook-mcp:
+    build:
+      context: ./docker/mcp-servers
+      dockerfile: Dockerfile.outlook
+    container_name: n8n-agent-outlook-mcp
+    ports:
+      - "8001:8001"
+    environment:
+      - MICROSOFT_CLIENT_ID=${MICROSOFT_CLIENT_ID}
+      - MICROSOFT_CLIENT_SECRET=${MICROSOFT_CLIENT_SECRET}
+      - MICROSOFT_TENANT_ID=${MICROSOFT_TENANT_ID}
+    networks:
+      - agent-network
+    restart: unless-stopped
+
+  # SharePoint MCP Server
+  sharepoint-mcp:
+    build:
+      context: ./docker/mcp-servers
+      dockerfile: Dockerfile.sharepoint
+    container_name: n8n-agent-sharepoint-mcp
+    ports:
+      - "8002:8002"
+    environment:
+      - MICROSOFT_CLIENT_ID=${MICROSOFT_CLIENT_ID}
+      - MICROSOFT_CLIENT_SECRET=${MICROSOFT_CLIENT_SECRET}
+      - MICROSOFT_TENANT_ID=${MICROSOFT_TENANT_ID}
+    networks:
+      - agent-network
+    restart: unless-stopped
+
+  # OneDrive MCP Server
+  onedrive-mcp:
+    build:
+      context: ./docker/mcp-servers
+      dockerfile: Dockerfile.onedrive
+    container_name: n8n-agent-onedrive-mcp
+    ports:
+      - "8003:8003"
+    environment:
+      - MICROSOFT_CLIENT_ID=${MICROSOFT_CLIENT_ID}
+      - MICROSOFT_CLIENT_SECRET=${MICROSOFT_CLIENT_SECRET}
+      - MICROSOFT_TENANT_ID=${MICROSOFT_TENANT_ID}
+    networks:
+      - agent-network
+    restart: unless-stopped
+
+  # Main Agent Application
+  agent-app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: n8n-agent-app
+    ports:
+      - "3000:3000"
+    environment:
+      - PORT=3000
+      - NODE_ENV=production
+      - AZURE_SPEECH_KEY=${AZURE_SPEECH_KEY}
+      - AZURE_SPEECH_REGION=${AZURE_SPEECH_REGION}
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - CHROMA_HOST=chromadb
+      - CHROMA_PORT=8000
+      - N8N_WEBHOOK_URL=http://n8n:5678/webhook
+      - OUTLOOK_MCP_ENDPOINT=http://outlook-mcp:8001
+      - SHAREPOINT_MCP_ENDPOINT=http://sharepoint-mcp:8002
+      - ONEDRIVE_MCP_ENDPOINT=http://onedrive-mcp:8003
+    volumes:
+      - ./logs:/app/logs
+    networks:
+      - agent-network
+    depends_on:
+      - chromadb
+      - n8n
+      - outlook-mcp
+      - sharepoint-mcp
+      - onedrive-mcp
+    restart: unless-stopped
+
+networks:
+  agent-network:
+    driver: bridge
+
+volumes:
+  chroma_data:
+  n8n_data:

@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>How to Embed AI Avatar Widget</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            line-height: 1.6;
+        }
+        h1 {
+            color: #6366f1;
+        }
+        pre {
+            background: #f4f4f4;
+            padding: 15px;
+            border-radius: 5px;
+            overflow-x: auto;
+        }
+        code {
+            font-family: 'Courier New', monospace;
+            font-size: 14px;
+        }
+        .example {
+            margin: 30px 0;
+            padding: 20px;
+            background: #f9fafb;
+            border-left: 4px solid #6366f1;
+        }
+        .note {
+            background: #fff3cd;
+            border-left: 4px solid #ffc107;
+            padding: 15px;
+            margin: 20px 0;
+        }
+    </style>
+</head>
+<body>
+    <h1>🤖 AI Avatar Widget - Embedding Guide</h1>
+
+    <p>Add the AI Avatar Assistant to any webpage with a simple iframe embed.</p>
+
+    <h2>Quick Start</h2>
+
+    <div class="example">
+        <h3>Basic Embed (Bottom Right)</h3>
+        <pre><code>&lt;!-- Add this code to your HTML --&gt;
+&lt;iframe
+    src="http://your-domain.com/embed"
+    style="position: fixed; bottom: 20px; right: 20px; width: 400px; height: 650px; border: none; z-index: 9999;"
+    allow="microphone"
+&gt;&lt;/iframe&gt;</code></pre>
+    </div>
+
+    <h2>Position Options</h2>
+
+    <div class="example">
+        <h3>Bottom Left</h3>
+        <pre><code>style="position: fixed; bottom: 20px; left: 20px; width: 400px; height: 650px; border: none; z-index: 9999;"</code></pre>
+    </div>
+
+    <div class="example">
+        <h3>Top Right</h3>
+        <pre><code>style="position: fixed; top: 20px; right: 20px; width: 400px; height: 650px; border: none; z-index: 9999;"</code></pre>
+    </div>
+
+    <div class="example">
+        <h3>Top Left</h3>
+        <pre><code>style="position: fixed; top: 20px; left: 20px; width: 400px; height: 650px; border: none; z-index: 9999;"</code></pre>
+    </div>
+
+    <h2>Responsive Embed</h2>
+
+    <div class="example">
+        <h3>Mobile-Friendly Version</h3>
+        <pre><code>&lt;iframe
+    src="http://your-domain.com/embed"
+    id="avatarWidget"
+    style="position: fixed; bottom: 20px; right: 20px; border: none; z-index: 9999;"
+    allow="microphone"
+&gt;&lt;/iframe&gt;
+
+&lt;style&gt;
+    #avatarWidget {
+        width: 400px;
+        height: 650px;
+    }
+
+    @media (max-width: 768px) {
+        #avatarWidget {
+            width: calc(100vw - 40px);
+            height: calc(100vh - 100px);
+            bottom: 10px;
+            right: 10px;
+        }
+    }
+&lt;/style&gt;</code></pre>
+    </div>
+
+    <h2>Advanced: JavaScript Integration</h2>
+
+    <div class="example">
+        <h3>Programmatic Control</h3>
+        <pre><code>&lt;iframe
+    id="avatarWidget"
+    src="http://your-domain.com/embed"
+    style="position: fixed; bottom: 20px; right: 20px; width: 400px; height: 650px; border: none; z-index: 9999;"
+    allow="microphone"
+&gt;&lt;/iframe&gt;
+
+&lt;script&gt;
+    // Open widget programmatically
+    function openAvatarWidget() {
+        const widget = document.getElementById('avatarWidget');
+        widget.contentWindow.postMessage({ action: 'open' }, '*');
+    }
+
+    // Send message to widget
+    function sendMessageToWidget(message) {
+        const widget = document.getElementById('avatarWidget');
+        widget.contentWindow.postMessage({
+            action: 'sendMessage',
+            message: message
+        }, '*');
+    }
+
+    // Example: Auto-open after 5 seconds
+    setTimeout(openAvatarWidget, 5000);
+&lt;/script&gt;</code></pre>
+    </div>
+
+    <div class="note">
+        <strong>Note:</strong> Replace <code>http://your-domain.com</code> with your actual deployment URL.
+    </div>
+
+    <h2>Features</h2>
+    <ul>
+        <li>✅ Fully responsive design</li>
+        <li>✅ Voice input support (requires microphone permission)</li>
+        <li>✅ Real-time AI responses</li>
+        <li>✅ Microsoft 365 integration (Outlook, SharePoint, OneDrive)</li>
+        <li>✅ Research capabilities</li>
+        <li>✅ Knowledge base access</li>
+        <li>✅ Customizable positioning</li>
+    </ul>
+
+    <h2>Configuration</h2>
+    <p>Contact your administrator to configure:</p>
+    <ul>
+        <li>Azure Avatar TTS credentials</li>
+        <li>OpenAI API key</li>
+        <li>Microsoft 365 credentials</li>
+        <li>Custom branding and styling</li>
+    </ul>
+
+</body>
+</html>

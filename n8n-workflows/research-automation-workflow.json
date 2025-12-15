@@ -1,0 +1,82 @@
+{
+  "name": "Research Automation Workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{"field": "hours", "hoursInterval": 24}]
+        }
+      },
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Define research topics\nconst topics = [\n  'AI trends 2024',\n  'Cloud computing innovations',\n  'Cybersecurity best practices'\n];\n\nreturn topics.map(topic => ({ json: { topic } }));"
+      },
+      "name": "Define Topics",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [450, 300]
+    },
+    {
+      "parameters": {
+        "url": "=http://agent-app:3000/api/research",
+        "method": "POST",
+        "jsonParameters": true,
+        "options": {},
+        "bodyParametersJson": "={{ { \"topic\": $json.topic, \"depth\": \"medium\", \"saveToKnowledge\": true } }}"
+      },
+      "name": "Conduct Research",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 3,
+      "position": [650, 300]
+    },
+    {
+      "parameters": {
+        "url": "=http://agent-app:3000/api/rag/documents",
+        "method": "POST",
+        "jsonParameters": true,
+        "options": {},
+        "bodyParametersJson": "={{ { \"documents\": [{ \"id\": \"research_\" + Date.now(), \"text\": $json.synthesis, \"metadata\": { \"topic\": $json.topic, \"type\": \"research\" } }] } }}"
+      },
+      "name": "Save to Knowledge Base",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 3,
+      "position": [850, 300]
+    },
+    {
+      "parameters": {
+        "subject": "=Research Report: {{ $json.topic }}",
+        "emailType": "text",
+        "message": "=Research completed for: {{ $json.topic }}\\n\\n{{ $json.synthesis }}",
+        "options": {}
+      },
+      "name": "Send Email Report",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [1050, 300]
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [[{ "node": "Define Topics", "type": "main", "index": 0 }]]
+    },
+    "Define Topics": {
+      "main": [[{ "node": "Conduct Research", "type": "main", "index": 0 }]]
+    },
+    "Conduct Research": {
+      "main": [[{ "node": "Save to Knowledge Base", "type": "main", "index": 0 }]]
+    },
+    "Save to Knowledge Base": {
+      "main": [[{ "node": "Send Email Report", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {},
+  "staticData": null,
+  "tags": [],
+  "pinData": {},
+  "versionId": "1"
+}
