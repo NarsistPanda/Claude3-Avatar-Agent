@@ -1,44 +1,68 @@
 version: '3.8'
 
+# Docker Compose configuration for Windows Server with Docker Desktop
+# All services communicate via the agent-network bridge network
+# Container names are used as hostnames for inter-container communication
+
 services:
   # ChromaDB Vector Database
   chromadb:
     image: chromadb/chroma:latest
     container_name: n8n-agent-chromadb
+    hostname: chromadb
     ports:
       - "8000:8000"
     volumes:
-      - ./chroma_data:/chroma/chroma
+      # Windows-compatible volume mapping
+      - chroma_data:/chroma/chroma
     environment:
       - IS_PERSISTENT=TRUE
       - ANONYMIZED_TELEMETRY=FALSE
+      - ALLOW_RESET=TRUE
     networks:
       - agent-network
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/heartbeat"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
 
   # n8n Workflow Automation
   n8n:
     image: n8nio/n8n:latest
     container_name: n8n-agent-orchestrator
+    hostname: n8n
     ports:
       - "5678:5678"
     environment:
       - N8N_BASIC_AUTH_ACTIVE=true
       - N8N_BASIC_AUTH_USER=admin
       - N8N_BASIC_AUTH_PASSWORD=admin
-      - N8N_HOST=localhost
+      - N8N_HOST=0.0.0.0
       - N8N_PORT=5678
       - N8N_PROTOCOL=http
       - NODE_ENV=production
-      - WEBHOOK_URL=http://localhost:5678/
+      - WEBHOOK_URL=http://n8n:5678/
+      - EXECUTIONS_DATA_PRUNE=true
+      - EXECUTIONS_DATA_MAX_AGE=168
     volumes:
-      - ./n8n_data:/home/node/.n8n
-      - ./n8n-workflows:/workflows
+      # Windows-compatible volume mapping
+      - n8n_data:/home/node/.n8n
+      - n8n_workflows:/workflows:ro
     networks:
       - agent-network
     restart: unless-stopped
     depends_on:
-      - chromadb
+      chromadb:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:5678/healthz"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
 
   # Outlook MCP Server
   outlook-mcp:
@@ -46,15 +70,23 @@ services:
       context: ./docker/mcp-servers
       dockerfile: Dockerfile.outlook
     container_name: n8n-agent-outlook-mcp
+    hostname: outlook-mcp
     ports:
       - "8001:8001"
     environment:
       - MICROSOFT_CLIENT_ID=${MICROSOFT_CLIENT_ID}
       - MICROSOFT_CLIENT_SECRET=${MICROSOFT_CLIENT_SECRET}
       - MICROSOFT_TENANT_ID=${MICROSOFT_TENANT_ID}
+      - NODE_ENV=production
     networks:
       - agent-network
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
 
   # SharePoint MCP Server
   sharepoint-mcp:
@@ -62,15 +94,23 @@ services:
       context: ./docker/mcp-servers
       dockerfile: Dockerfile.sharepoint
     container_name: n8n-agent-sharepoint-mcp
+    hostname: sharepoint-mcp
     ports:
       - "8002:8002"
     environment:
       - MICROSOFT_CLIENT_ID=${MICROSOFT_CLIENT_ID}
       - MICROSOFT_CLIENT_SECRET=${MICROSOFT_CLIENT_SECRET}
       - MICROSOFT_TENANT_ID=${MICROSOFT_TENANT_ID}
+      - NODE_ENV=production
     networks:
       - agent-network
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8002/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
 
   # OneDrive MCP Server
   onedrive-mcp:
@@ -78,15 +118,23 @@ services:
       context: ./docker/mcp-servers
       dockerfile: Dockerfile.onedrive
     container_name: n8n-agent-onedrive-mcp
+    hostname: onedrive-mcp
     ports:
       - "8003:8003"
     environment:
       - MICROSOFT_CLIENT_ID=${MICROSOFT_CLIENT_ID}
       - MICROSOFT_CLIENT_SECRET=${MICROSOFT_CLIENT_SECRET}
       - MICROSOFT_TENANT_ID=${MICROSOFT_TENANT_ID}
+      - NODE_ENV=production
     networks:
       - agent-network
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8003/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
 
   # Main Agent Application
   agent-app:
@@ -94,36 +142,87 @@ services:
       context: .
       dockerfile: Dockerfile
     container_name: n8n-agent-app
+    hostname: agent-app
     ports:
       - "3000:3000"
     environment:
       - PORT=3000
       - NODE_ENV=production
+      # Azure Configuration
       - AZURE_SPEECH_KEY=${AZURE_SPEECH_KEY}
       - AZURE_SPEECH_REGION=${AZURE_SPEECH_REGION}
+      - AZURE_AVATAR_CHARACTER=${AZURE_AVATAR_CHARACTER:-lisa}
+      - AZURE_AVATAR_STYLE=${AZURE_AVATAR_STYLE:-casual}
+      # OpenAI Configuration
       - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - OPENAI_MODEL=${OPENAI_MODEL:-gpt-4-turbo-preview}
+      # ChromaDB Configuration (using container hostname)
       - CHROMA_HOST=chromadb
       - CHROMA_PORT=8000
+      # n8n Configuration (using container hostname)
       - N8N_WEBHOOK_URL=http://n8n:5678/webhook
+      - N8N_API_KEY=${N8N_API_KEY}
+      # MCP Endpoints (using container hostnames)
       - OUTLOOK_MCP_ENDPOINT=http://outlook-mcp:8001
       - SHAREPOINT_MCP_ENDPOINT=http://sharepoint-mcp:8002
       - ONEDRIVE_MCP_ENDPOINT=http://onedrive-mcp:8003
+      # Microsoft Configuration
+      - MICROSOFT_CLIENT_ID=${MICROSOFT_CLIENT_ID}
+      - MICROSOFT_CLIENT_SECRET=${MICROSOFT_CLIENT_SECRET}
+      - MICROSOFT_TENANT_ID=${MICROSOFT_TENANT_ID}
+      # CORS Configuration
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-http://localhost:3000}
+      # Logging
+      - LOG_LEVEL=${LOG_LEVEL:-info}
     volumes:
-      - ./logs:/app/logs
+      # Windows-compatible volume mapping for logs
+      - agent_logs:/app/logs
     networks:
       - agent-network
     depends_on:
-      - chromadb
-      - n8n
-      - outlook-mcp
-      - sharepoint-mcp
-      - onedrive-mcp
+      chromadb:
+        condition: service_healthy
+      n8n:
+        condition: service_healthy
+      outlook-mcp:
+        condition: service_healthy
+      sharepoint-mcp:
+        condition: service_healthy
+      onedrive-mcp:
+        condition: service_healthy
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3000/health', (r) => {process.exit(r.statusCode === 200 ? 0 : 1)})"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
 
+# Docker Desktop bridge network for inter-container communication
+# All containers can reach each other using their service names (e.g., http://chromadb:8000)
 networks:
   agent-network:
+    name: agent-network
     driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.0.0/16
 
+# Named volumes for persistent data (managed by Docker Desktop)
 volumes:
   chroma_data:
+    name: n8n-agent-chromadb-data
+    driver: local
   n8n_data:
+    name: n8n-agent-n8n-data
+    driver: local
+  n8n_workflows:
+    name: n8n-agent-workflows
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${PWD}/n8n-workflows
+  agent_logs:
+    name: n8n-agent-logs
+    driver: local
