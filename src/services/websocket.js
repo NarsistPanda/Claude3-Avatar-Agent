@@ -1,39 +1,19 @@
 import { v4 as uuidv4 } from 'uuid';
 import logger from './logger.js';
-import ReActAgent from '../agents/react-agent.js';
-import { researchTool } from '../agents/research-agent.js';
-import { outlookTool, sharepointTool, onedriveTool } from './mcp-service.js';
+import n8nRelay from './n8n-relay.js';
 import azureAvatarService from './azure-avatar-service.js';
-import ragService from './rag-service.js';
 
 // Store active connections
 const clients = new Map();
 
 /**
  * Setup WebSocket server for real-time avatar communication
+ * Relays messages between Avatar UI and n8n
  */
 export function setupWebSocket(wss) {
-  // Initialize agent with all tools
-  const agent = new ReActAgent([
-    researchTool,
-    outlookTool,
-    sharepointTool,
-    onedriveTool,
-    // Add custom RAG tool
-    {
-      name: 'knowledge_base',
-      description: 'Query the knowledge base for information. Input: { query: string, limit?: number }',
-      execute: async (input) => {
-        const { query, limit = 5 } = typeof input === 'string' ? { query: input } : input;
-        const results = await ragService.query(query, { nResults: limit });
-        return results.map(r => r.document).join('\n\n');
-      },
-    },
-  ]);
-
   wss.on('connection', (ws, req) => {
     const clientId = uuidv4();
-    clients.set(clientId, { ws, agent });
+    clients.set(clientId, { ws });
 
     logger.info(`WebSocket client connected: ${clientId}`);
 
@@ -41,7 +21,7 @@ export function setupWebSocket(wss) {
     ws.send(JSON.stringify({
       type: 'connected',
       clientId,
-      message: 'Connected to n8n AI Agent with Avatar',
+      message: 'Connected to Avatar Relay - n8n AI Agent',
       avatarConfig: azureAvatarService.getAvatarConfig(),
     }));
 
@@ -49,7 +29,7 @@ export function setupWebSocket(wss) {
     ws.on('message', async (data) => {
       try {
         const message = JSON.parse(data.toString());
-        await handleMessage(clientId, message, ws, agent);
+        await handleMessage(clientId, message, ws);
       } catch (error) {
         logger.error(`WebSocket message error for client ${clientId}:`, error);
         ws.send(JSON.stringify({
@@ -77,16 +57,12 @@ export function setupWebSocket(wss) {
 /**
  * Handle incoming WebSocket messages
  */
-async function handleMessage(clientId, message, ws, agent) {
+async function handleMessage(clientId, message, ws) {
   const { type, data } = message;
 
   switch (type) {
     case 'chat':
-      await handleChat(clientId, data, ws, agent);
-      break;
-
-    case 'speech':
-      await handleSpeech(clientId, data, ws);
+      await handleChat(clientId, data, ws);
       break;
 
     case 'avatar_token':
@@ -107,9 +83,9 @@ async function handleMessage(clientId, message, ws, agent) {
 }
 
 /**
- * Handle chat messages
+ * Handle chat messages - relay to n8n
  */
-async function handleChat(clientId, data, ws, agent) {
+async function handleChat(clientId, data, ws) {
   const { message, context = {} } = data;
 
   logger.info(`Chat message from ${clientId}: ${message}`);
@@ -117,62 +93,36 @@ async function handleChat(clientId, data, ws, agent) {
   // Send thinking indicator
   ws.send(JSON.stringify({
     type: 'thinking',
-    message: 'Processing your request...',
+    message: 'Processing your request with n8n AI agent...',
   }));
 
   try {
-    // Execute agent
-    const result = await agent.execute(message, context);
+    // Relay to n8n agent
+    const result = await n8nRelay.sendToAgent(message, context);
 
-    // Send response
+    // Send response back to Avatar UI
     ws.send(JSON.stringify({
       type: 'response',
-      data: {
-        answer: result.answer,
-        steps: result.steps,
-        sources: result.ragSources,
-        iterations: result.iterations,
-      },
+      data: result,
     }));
 
-    // Send TTS data for avatar
-    ws.send(JSON.stringify({
-      type: 'avatar_speak',
-      data: {
-        text: result.answer,
-        emotion: determineEmotion(result.answer),
-      },
-    }));
+    // Send TTS instruction for avatar
+    if (result.answer || result.message) {
+      ws.send(JSON.stringify({
+        type: 'avatar_speak',
+        data: {
+          text: result.answer || result.message,
+          emotion: result.emotion || determineEmotion(result.answer || result.message),
+        },
+      }));
+    }
   } catch (error) {
     logger.error(`Chat processing error for ${clientId}:`, error);
     ws.send(JSON.stringify({
       type: 'error',
-      error: 'Failed to process your message. Please try again.',
+      error: 'Failed to process your message with n8n agent. Please try again.',
     }));
   }
-}
-
-/**
- * Handle speech-to-text requests
- */
-async function handleSpeech(clientId, data, ws) {
-  // In a real implementation, you would process the audio data
-  // For now, we'll just acknowledge
-  logger.info(`Speech data received from ${clientId}`);
-
-  ws.send(JSON.stringify({
-    type: 'speech_processing',
-    message: 'Processing speech...',
-  }));
-
-  // This would normally call Azure Speech-to-Text
-  // For now, return a placeholder
-  ws.send(JSON.stringify({
-    type: 'speech_result',
-    data: {
-      text: 'Speech recognition would be processed here',
-    },
-  }));
 }
 
 /**
@@ -199,6 +149,8 @@ async function handleAvatarToken(clientId, ws) {
  * Determine emotion for avatar based on response content
  */
 function determineEmotion(text) {
+  if (!text) return 'friendly';
+
   const lowerText = text.toLowerCase();
 
   if (lowerText.includes('error') || lowerText.includes('unfortunately') || lowerText.includes('sorry')) {

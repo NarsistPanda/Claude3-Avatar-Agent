@@ -1,0 +1,558 @@
+{
+  "name": "Main Agent Chat - ReAct Pattern",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "agent-chat",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [250, 300],
+      "webhookId": "main-agent-chat"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extract message and context from webhook request\nconst body = $input.item.json.body;\nconst message = body.message || '';\nconst context = body.context || {};\nconst timestamp = body.timestamp || new Date().toISOString();\n\nreturn {\n  message: message,\n  context: context,\n  timestamp: timestamp,\n  conversationHistory: context.conversationHistory || [],\n  sessionId: context.sessionId || $('Webhook').item.json.headers['x-session-id'] || 'default'\n};"
+      },
+      "id": "parse-request",
+      "name": "Parse Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [450, 300]
+    },
+    {
+      "parameters": {
+        "url": "http://chromadb:8000/api/v1/collections/knowledge_base/query",
+        "method": "POST",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "query_texts",
+              "value": "={{ [$json.message] }}"
+            },
+            {
+              "name": "n_results",
+              "value": "5"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "rag-query",
+      "name": "RAG Query",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [650, 300],
+      "notes": "Query ChromaDB vector database for relevant context"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Build context from RAG results\nconst ragResults = $input.item.json;\nconst relevantDocs = ragResults.documents?.[0] || [];\nconst metadata = ragResults.metadatas?.[0] || [];\n\n// Format retrieved knowledge\nlet knowledgeContext = '';\nif (relevantDocs.length > 0) {\n  knowledgeContext = 'Relevant knowledge from database:\\n';\n  relevantDocs.forEach((doc, idx) => {\n    knowledgeContext += `${idx + 1}. ${doc}\\n`;\n    if (metadata[idx]) {\n      knowledgeContext += `   Source: ${JSON.stringify(metadata[idx])}\\n`;\n    }\n  });\n}\n\nreturn {\n  ...($('Parse Request').item.json),\n  knowledgeContext: knowledgeContext,\n  hasRelevantKnowledge: relevantDocs.length > 0\n};"
+      },
+      "id": "build-context",
+      "name": "Build Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [850, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "react-iteration",
+              "name": "iteration",
+              "value": "0",
+              "type": "number"
+            },
+            {
+              "id": "max-iterations",
+              "name": "maxIterations",
+              "value": "5",
+              "type": "number"
+            },
+            {
+              "id": "thought-process",
+              "name": "thoughts",
+              "value": "[]",
+              "type": "array"
+            },
+            {
+              "id": "actions-taken",
+              "name": "actions",
+              "value": "[]",
+              "type": "array"
+            }
+          ]
+        }
+      },
+      "id": "init-react",
+      "name": "Initialize ReAct",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.3,
+      "position": [1050, 300],
+      "notes": "Initialize ReAct (Reasoning + Acting) loop"
+    },
+    {
+      "parameters": {
+        "model": "gpt-4-turbo-preview",
+        "messages": {
+          "values": [
+            {
+              "content": "={{ `You are an advanced AI assistant using the ReAct (Reasoning + Acting) pattern. You have access to various tools including Microsoft 365 services, research capabilities, and a knowledge base.\\n\\nUser Message: ${$json.message}\\n\\nKnowledge Base Context:\\n${$json.knowledgeContext}\\n\\nConversation History:\\n${JSON.stringify($json.conversationHistory, null, 2)}\\n\\nAvailable Tools:\\n- outlook_emails: Read and send emails via Outlook\\n- outlook_calendar: Manage calendar events\\n- sharepoint_files: Access SharePoint documents\\n- onedrive_files: Access OneDrive files\\n- research_topic: Deep research on any topic\\n- add_to_knowledge: Add information to knowledge base\\n\\nThink through this step-by-step using the ReAct pattern:\\n1. THOUGHT: What does the user want? What information do I need?\\n2. ACTION: What tool should I use? (if needed)\\n3. OBSERVATION: What did I learn from the action?\\n4. FINAL ANSWER: Provide a comprehensive response\\n\\nFormat your response as JSON:\\n{\\n  \"thought\": \"your reasoning\",\\n  \"action\": \"tool_name\" or null,\\n  \"action_input\": {...} or null,\\n  \"final_answer\": \"your response\" or null\\n}` }}"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.7,
+          "maxTokens": 2000
+        }
+      },
+      "id": "llm-reasoning",
+      "name": "LLM Reasoning",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1.3,
+      "position": [1250, 300],
+      "credentials": {
+        "openAiApi": {
+          "id": "openai-credentials",
+          "name": "OpenAI API"
+        }
+      },
+      "notes": "GPT-4 performs reasoning and decides on actions"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse LLM response\nconst llmResponse = $input.item.json;\nlet parsedResponse;\n\ntry {\n  const content = llmResponse.choices?.[0]?.message?.content || '{}';\n  parsedResponse = JSON.parse(content);\n} catch (e) {\n  // Fallback if not valid JSON\n  parsedResponse = {\n    thought: 'Error parsing LLM response',\n    action: null,\n    final_answer: llmResponse.choices?.[0]?.message?.content || 'I apologize, but I encountered an error processing your request.'\n  };\n}\n\nconst previousData = $('Initialize ReAct').item.json;\n\n// Add thought to history\nconst thoughts = [...(previousData.thoughts || []), parsedResponse.thought];\nconst iteration = (previousData.iteration || 0) + 1;\n\nreturn {\n  ...previousData,\n  iteration: iteration,\n  thoughts: thoughts,\n  currentThought: parsedResponse.thought,\n  needsAction: parsedResponse.action !== null,\n  actionTool: parsedResponse.action,\n  actionInput: parsedResponse.action_input,\n  finalAnswer: parsedResponse.final_answer\n};"
+      },
+      "id": "parse-llm-response",
+      "name": "Parse LLM Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1450, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "needs-action",
+              "leftValue": "={{ $json.needsAction }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "max-iterations",
+              "leftValue": "={{ $json.iteration }}",
+              "rightValue": "={{ $json.maxIterations }}",
+              "operator": {
+                "type": "number",
+                "operation": "lt"
+              }
+            }
+          ],
+          "combineOperation": "all"
+        }
+      },
+      "id": "check-action-needed",
+      "name": "Action Needed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1650, 300],
+      "notes": "Check if tool action is needed and within iteration limit"
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ $json.actionTool }}",
+        "options": {}
+      },
+      "id": "route-to-tool",
+      "name": "Route to Tool",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [1850, 200],
+      "notes": "Route to appropriate tool based on action"
+    },
+    {
+      "parameters": {
+        "url": "http://ms365-mcp:3000/tools/outlook/emails/list",
+        "method": "POST",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "filter",
+              "value": "={{ $json.actionInput.filter || 'receivedDateTime ge ' + new Date(Date.now() - 7*24*60*60*1000).toISOString() }}"
+            },
+            {
+              "name": "top",
+              "value": "={{ $json.actionInput.limit || 10 }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "outlook-emails-tool",
+      "name": "Outlook Emails",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [2050, 100],
+      "notes": "Call Microsoft 365 MCP - Outlook Emails"
+    },
+    {
+      "parameters": {
+        "url": "http://ms365-mcp:3000/tools/outlook/calendar/events",
+        "method": "POST",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "startDateTime",
+              "value": "={{ $json.actionInput.startDateTime || new Date().toISOString() }}"
+            },
+            {
+              "name": "endDateTime",
+              "value": "={{ $json.actionInput.endDateTime || new Date(Date.now() + 7*24*60*60*1000).toISOString() }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "outlook-calendar-tool",
+      "name": "Outlook Calendar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [2050, 200],
+      "notes": "Call Microsoft 365 MCP - Calendar"
+    },
+    {
+      "parameters": {
+        "url": "http://ms365-mcp:3000/tools/sharepoint/files/list",
+        "method": "POST",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "siteId",
+              "value": "={{ $json.actionInput.siteId }}"
+            },
+            {
+              "name": "query",
+              "value": "={{ $json.actionInput.query || '' }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "sharepoint-tool",
+      "name": "SharePoint Files",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [2050, 300],
+      "notes": "Call Microsoft 365 MCP - SharePoint"
+    },
+    {
+      "parameters": {
+        "url": "http://ms365-mcp:3000/tools/onedrive/files/list",
+        "method": "POST",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "path",
+              "value": "={{ $json.actionInput.path || '/' }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "onedrive-tool",
+      "name": "OneDrive Files",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [2050, 400],
+      "notes": "Call Microsoft 365 MCP - OneDrive"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Simulate research agent call\n// In production, this would call a dedicated research workflow or service\nconst topic = $input.item.json.actionInput.topic;\nconst depth = $input.item.json.actionInput.depth || 'medium';\n\nreturn {\n  observation: `Research completed on topic: ${topic}. Depth: ${depth}.`,\n  results: {\n    summary: `Comprehensive research findings on ${topic}`,\n    sources: ['Source 1', 'Source 2', 'Source 3'],\n    keyFindings: ['Finding 1', 'Finding 2', 'Finding 3']\n  }\n};"
+      },
+      "id": "research-tool",
+      "name": "Research Tool",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2050, 500],
+      "notes": "Deep research capability"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Tool execution completed - prepare observation\nconst previousData = $('Parse LLM Response').item.json;\nconst toolResult = $input.item.json;\n\n// Record action taken\nconst actions = [\n  ...(previousData.actions || []),\n  {\n    tool: previousData.actionTool,\n    input: previousData.actionInput,\n    result: toolResult\n  }\n];\n\nreturn {\n  ...previousData,\n  actions: actions,\n  lastObservation: JSON.stringify(toolResult, null, 2),\n  needsAction: false // Tool executed, need new reasoning\n};"
+      },
+      "id": "record-observation",
+      "name": "Record Observation",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2250, 300],
+      "notes": "Record tool execution results"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Format final response for Avatar\nconst data = $input.item.json;\nconst answer = data.finalAnswer || 'I apologize, but I was unable to complete your request.';\n\n// Determine emotion based on content\nlet emotion = 'friendly';\nif (answer.toLowerCase().includes('sorry') || answer.toLowerCase().includes('error')) {\n  emotion = 'apologetic';\n} else if (answer.toLowerCase().includes('great') || answer.toLowerCase().includes('success')) {\n  emotion = 'cheerful';\n} else if (answer.toLowerCase().includes('important') || answer.toLowerCase().includes('note')) {\n  emotion = 'serious';\n}\n\nreturn {\n  answer: answer,\n  emotion: emotion,\n  thoughts: data.thoughts || [],\n  actions: data.actions || [],\n  timestamp: new Date().toISOString(),\n  success: true\n};"
+      },
+      "id": "format-response",
+      "name": "Format Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1850, 400],
+      "notes": "Format final response for Avatar UI"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}"
+      },
+      "id": "send-response",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [2050, 400]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Parse Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Request": {
+      "main": [
+        [
+          {
+            "node": "RAG Query",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RAG Query": {
+      "main": [
+        [
+          {
+            "node": "Build Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Context": {
+      "main": [
+        [
+          {
+            "node": "Initialize ReAct",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Initialize ReAct": {
+      "main": [
+        [
+          {
+            "node": "LLM Reasoning",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LLM Reasoning": {
+      "main": [
+        [
+          {
+            "node": "Parse LLM Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse LLM Response": {
+      "main": [
+        [
+          {
+            "node": "Action Needed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Action Needed?": {
+      "main": [
+        [
+          {
+            "node": "Route to Tool",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Format Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route to Tool": {
+      "main": [
+        [
+          {
+            "node": "Outlook Emails",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Outlook Calendar",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "SharePoint Files",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "OneDrive Files",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Research Tool",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Outlook Emails": {
+      "main": [
+        [
+          {
+            "node": "Record Observation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Outlook Calendar": {
+      "main": [
+        [
+          {
+            "node": "Record Observation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SharePoint Files": {
+      "main": [
+        [
+          {
+            "node": "Record Observation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OneDrive Files": {
+      "main": [
+        [
+          {
+            "node": "Record Observation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Research Tool": {
+      "main": [
+        [
+          {
+            "node": "Record Observation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Observation": {
+      "main": [
+        [
+          {
+            "node": "LLM Reasoning",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Response": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 1,
+  "updatedAt": "2025-12-15T00:00:00.000Z",
+  "versionId": "1"
+}

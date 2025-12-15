@@ -1,0 +1,327 @@
+{
+  "name": "RAG Knowledge Base Management",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "rag/manage",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [250, 300],
+      "webhookId": "rag-management"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse RAG management request\nconst body = $input.item.json.body;\nconst operation = body.operation; // add, query, delete, update\nconst data = body.data || {};\n\nreturn {\n  operation: operation,\n  data: data,\n  timestamp: new Date().toISOString()\n};"
+      },
+      "id": "parse-request",
+      "name": "Parse Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [450, 300]
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ $json.operation }}",
+        "options": {}
+      },
+      "id": "route-operation",
+      "name": "Route Operation",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [650, 300]
+    },
+    {
+      "parameters": {
+        "url": "http://chromadb:8000/api/v1/collections/knowledge_base/add",
+        "method": "POST",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "documents",
+              "value": "={{ $json.data.documents || [] }}"
+            },
+            {
+              "name": "metadatas",
+              "value": "={{ $json.data.metadatas || [] }}"
+            },
+            {
+              "name": "ids",
+              "value": "={{ $json.data.ids || $json.data.documents.map((doc, idx) => `doc_${Date.now()}_${idx}`) }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "add-to-kb",
+      "name": "Add to Knowledge Base",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [850, 100],
+      "notes": "Add documents to ChromaDB"
+    },
+    {
+      "parameters": {
+        "url": "http://chromadb:8000/api/v1/collections/knowledge_base/query",
+        "method": "POST",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "query_texts",
+              "value": "={{ [$json.data.query] }}"
+            },
+            {
+              "name": "n_results",
+              "value": "={{ $json.data.nResults || 10 }}"
+            },
+            {
+              "name": "where",
+              "value": "={{ $json.data.filter || {} }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "query-kb",
+      "name": "Query Knowledge Base",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [850, 200],
+      "notes": "Query ChromaDB with filters"
+    },
+    {
+      "parameters": {
+        "url": "http://chromadb:8000/api/v1/collections/knowledge_base/delete",
+        "method": "POST",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "ids",
+              "value": "={{ $json.data.ids || [] }}"
+            },
+            {
+              "name": "where",
+              "value": "={{ $json.data.filter || {} }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "delete-from-kb",
+      "name": "Delete from Knowledge Base",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [850, 300],
+      "notes": "Delete documents from ChromaDB"
+    },
+    {
+      "parameters": {
+        "url": "http://chromadb:8000/api/v1/collections/knowledge_base/update",
+        "method": "POST",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "ids",
+              "value": "={{ $json.data.ids || [] }}"
+            },
+            {
+              "name": "documents",
+              "value": "={{ $json.data.documents || [] }}"
+            },
+            {
+              "name": "metadatas",
+              "value": "={{ $json.data.metadatas || [] }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "update-kb",
+      "name": "Update Knowledge Base",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [850, 400],
+      "notes": "Update existing documents"
+    },
+    {
+      "parameters": {
+        "url": "http://chromadb:8000/api/v1/collections/knowledge_base",
+        "method": "GET",
+        "options": {}
+      },
+      "id": "get-kb-stats",
+      "name": "Get KB Statistics",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [850, 500],
+      "notes": "Get collection statistics"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Format response based on operation\nconst operation = $('Parse Request').item.json.operation;\nconst result = $input.item.json;\n\nlet formattedResponse = {\n  success: true,\n  operation: operation,\n  timestamp: new Date().toISOString()\n};\n\nif (operation === 'query') {\n  formattedResponse.results = {\n    documents: result.documents?.[0] || [],\n    distances: result.distances?.[0] || [],\n    metadatas: result.metadatas?.[0] || [],\n    ids: result.ids?.[0] || [],\n    count: result.documents?.[0]?.length || 0\n  };\n} else if (operation === 'stats') {\n  formattedResponse.statistics = {\n    count: result.count || 0,\n    metadata: result.metadata || {}\n  };\n} else {\n  formattedResponse.result = result;\n}\n\nreturn formattedResponse;"
+      },
+      "id": "format-response",
+      "name": "Format Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1050, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}"
+      },
+      "id": "send-response",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1250, 300]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Parse Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Request": {
+      "main": [
+        [
+          {
+            "node": "Route Operation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Operation": {
+      "main": [
+        [
+          {
+            "node": "Add to Knowledge Base",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Query Knowledge Base",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Delete from Knowledge Base",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Update Knowledge Base",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Get KB Statistics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add to Knowledge Base": {
+      "main": [
+        [
+          {
+            "node": "Format Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query Knowledge Base": {
+      "main": [
+        [
+          {
+            "node": "Format Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete from Knowledge Base": {
+      "main": [
+        [
+          {
+            "node": "Format Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Knowledge Base": {
+      "main": [
+        [
+          {
+            "node": "Format Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get KB Statistics": {
+      "main": [
+        [
+          {
+            "node": "Format Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Response": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 1,
+  "updatedAt": "2025-12-15T00:00:00.000Z",
+  "versionId": "1"
+}

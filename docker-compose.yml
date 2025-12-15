@@ -64,77 +64,32 @@ services:
       retries: 3
       start_period: 60s
 
-  # Outlook MCP Server
-  outlook-mcp:
-    build:
-      context: ./docker/mcp-servers
-      dockerfile: Dockerfile.outlook
-    container_name: n8n-agent-outlook-mcp
-    hostname: outlook-mcp
+  # Microsoft 365 MCP Server (Outlook, SharePoint, OneDrive, Teams, etc.)
+  # Pre-built image from GitHub Container Registry
+  ms365-mcp:
+    image: ghcr.io/metorial/mcp-container--softeria--ms-365-mcp-server--ms-365-mcp-server:latest
+    container_name: n8n-agent-ms365-mcp
+    hostname: ms365-mcp
     ports:
-      - "8001:8001"
+      - "3001:3000"
     environment:
-      - MICROSOFT_CLIENT_ID=${MICROSOFT_CLIENT_ID}
-      - MICROSOFT_CLIENT_SECRET=${MICROSOFT_CLIENT_SECRET}
-      - MICROSOFT_TENANT_ID=${MICROSOFT_TENANT_ID}
+      # Microsoft Azure AD Configuration
+      - MS365_MCP_CLIENT_ID=${MICROSOFT_CLIENT_ID}
+      - MS365_MCP_CLIENT_SECRET=${MICROSOFT_CLIENT_SECRET}
+      - MS365_MCP_TENANT_ID=${MICROSOFT_TENANT_ID:-common}
+      # Enable organization mode for Teams, SharePoint, etc.
+      - MS365_MCP_ORG_MODE=true
       - NODE_ENV=production
+      - LOG_LEVEL=${LOG_LEVEL:-info}
     networks:
       - agent-network
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8001/health"]
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:3000/health"]
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 30s
-
-  # SharePoint MCP Server
-  sharepoint-mcp:
-    build:
-      context: ./docker/mcp-servers
-      dockerfile: Dockerfile.sharepoint
-    container_name: n8n-agent-sharepoint-mcp
-    hostname: sharepoint-mcp
-    ports:
-      - "8002:8002"
-    environment:
-      - MICROSOFT_CLIENT_ID=${MICROSOFT_CLIENT_ID}
-      - MICROSOFT_CLIENT_SECRET=${MICROSOFT_CLIENT_SECRET}
-      - MICROSOFT_TENANT_ID=${MICROSOFT_TENANT_ID}
-      - NODE_ENV=production
-    networks:
-      - agent-network
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8002/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 30s
-
-  # OneDrive MCP Server
-  onedrive-mcp:
-    build:
-      context: ./docker/mcp-servers
-      dockerfile: Dockerfile.onedrive
-    container_name: n8n-agent-onedrive-mcp
-    hostname: onedrive-mcp
-    ports:
-      - "8003:8003"
-    environment:
-      - MICROSOFT_CLIENT_ID=${MICROSOFT_CLIENT_ID}
-      - MICROSOFT_CLIENT_SECRET=${MICROSOFT_CLIENT_SECRET}
-      - MICROSOFT_TENANT_ID=${MICROSOFT_TENANT_ID}
-      - NODE_ENV=production
-    networks:
-      - agent-network
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8003/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 30s
+      start_period: 40s
 
   # Main Agent Application
   agent-app:
@@ -162,14 +117,8 @@ services:
       # n8n Configuration (using container hostname)
       - N8N_WEBHOOK_URL=http://n8n:5678/webhook
       - N8N_API_KEY=${N8N_API_KEY}
-      # MCP Endpoints (using container hostnames)
-      - OUTLOOK_MCP_ENDPOINT=http://outlook-mcp:8001
-      - SHAREPOINT_MCP_ENDPOINT=http://sharepoint-mcp:8002
-      - ONEDRIVE_MCP_ENDPOINT=http://onedrive-mcp:8003
-      # Microsoft Configuration
-      - MICROSOFT_CLIENT_ID=${MICROSOFT_CLIENT_ID}
-      - MICROSOFT_CLIENT_SECRET=${MICROSOFT_CLIENT_SECRET}
-      - MICROSOFT_TENANT_ID=${MICROSOFT_TENANT_ID}
+      # MCP Server URL (for n8n to use, not the backend)
+      - MS365_MCP_ENDPOINT=http://ms365-mcp:3000
       # CORS Configuration
       - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-http://localhost:3000}
       # Logging
@@ -184,11 +133,7 @@ services:
         condition: service_healthy
       n8n:
         condition: service_healthy
-      outlook-mcp:
-        condition: service_healthy
-      sharepoint-mcp:
-        condition: service_healthy
-      onedrive-mcp:
+      ms365-mcp:
         condition: service_healthy
     restart: unless-stopped
     healthcheck:

@@ -10,13 +10,9 @@ import http from 'http';
 // Import routes
 import chatRoutes from './api/chat.js';
 import avatarRoutes from './api/avatar.js';
-import ragRoutes from './api/rag.js';
-import mcpRoutes from './api/mcp.js';
-import researchRoutes from './api/research.js';
 
 // Import services
 import logger from './services/logger.js';
-import { initializeRAG } from './services/rag-service.js';
 import { setupWebSocket } from './services/websocket.js';
 
 // Load environment variables
@@ -69,17 +65,15 @@ app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 app.get('/health', (req, res) => {
   res.json({
     status: 'healthy',
+    service: 'avatar-relay',
     timestamp: new Date().toISOString(),
     uptime: process.uptime(),
   });
 });
 
-// API Routes
+// API Routes (relay to n8n)
 app.use('/api/chat', chatRoutes);
 app.use('/api/avatar', avatarRoutes);
-app.use('/api/rag', ragRoutes);
-app.use('/api/mcp', mcpRoutes);
-app.use('/api/research', researchRoutes);
 
 // Serve static frontend files
 app.use('/standalone', express.static(path.join(__dirname, '../frontend/standalone')));
@@ -107,11 +101,7 @@ app.use((err, req, res, next) => {
 // Initialize services
 async function initializeServices() {
   try {
-    logger.info('Initializing services...');
-
-    // Initialize RAG service
-    await initializeRAG();
-    logger.info('RAG service initialized');
+    logger.info('Initializing Avatar Relay Service...');
 
     // Setup WebSocket for real-time avatar communication
     const wss = new WebSocketServer({ server, path: '/ws' });
@@ -131,10 +121,11 @@ async function startServer() {
     await initializeServices();
 
     server.listen(PORT, () => {
-      logger.info(`🚀 n8n AI Agent Server running on port ${PORT}`);
+      logger.info(`🚀 Avatar Relay Service running on port ${PORT}`);
       logger.info(`📊 Health check: http://localhost:${PORT}/health`);
       logger.info(`🎭 Avatar UI: http://localhost:${PORT}/standalone`);
       logger.info(`🔌 WebSocket: ws://localhost:${PORT}/ws`);
+      logger.info(`🧠 n8n Brain: ${process.env.N8N_WEBHOOK_URL}`);
       logger.info(`Environment: ${process.env.NODE_ENV || 'development'}`);
     });
   } catch (error) {
